@@ -1,17 +1,34 @@
 {
   "data": {
-    "books": [
-      {
-        "id": 97844,
-        "title": "Project Hail Mary",
-        "description": "A lone astronaut.",
-        "release_date": "2021-05-04",
-        "pages": 476,
-        "contributions": [{"author": {"name": "Andy Weir"}}],
-        "editions": [{"isbn_13": "9780593135204", "isbn_10": "0593135202"}],
-        "image": {"url": "https://example/cover.jpg"},
-        "slug": "project-hail-mary"
+    "search": {
+      "results": {
+        "found": 1,
+        "hits": [
+          {
+            "document": {
+              "id": "97844",
+              "title": "Project Hail Mary",
+              "description": "A lone astronaut.",
+              "release_date": "2021-05-04",
+              "release_year": 2021,
+              "pages": 476,
+              "contributions": [
+                {
+                  "author": {
+                    "id": 123645,
+                    "name": "Andy Weir"
+                  },
+                  "contribution": "Author"
+                }
+              ],
+              "image": {
+                "url": "https://example/cover.jpg"
+              },
+              "slug": "project-hail-mary"
+            }
+          }
+        ]
       }
-    ]
+    }
   }
 }

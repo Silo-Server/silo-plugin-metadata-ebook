@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -48,14 +49,11 @@ func (c *HardcoverClient) Search(ctx context.Context, q metadata.SearchQuery) ([
 		return nil, nil
 	}
 	const gql = `query SearchBooks($q: String!) {
-  books(where: {title: {_ilike: $q}}, limit: 20) {
-    id title description release_date pages
-    contributions { author { name } }
-    editions { isbn_13 isbn_10 }
-    image { url }
+  search(query: $q, query_type: "Book", per_page: 20, page: 1) {
+    results
   }
 }`
-	body, err := c.graphql(ctx, gql, map[string]any{"q": "%" + query + "%"})
+	body, err := c.graphql(ctx, gql, map[string]any{"q": query})
 	if err != nil {
 		return nil, err
 	}
@@ -63,9 +61,16 @@ func (c *HardcoverClient) Search(ctx context.Context, q metadata.SearchQuery) ([
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, err
 	}
-	matches := make([]metadata.Match, 0, len(resp.Data.Books))
-	for _, book := range resp.Data.Books {
-		matches = append(matches, book.toMatch())
+	if resp.Data.Search == nil || resp.Data.Search.Results == nil || resp.Data.Search.Results.Hits == nil {
+		return nil, fmt.Errorf("hardcover search returned no results")
+	}
+	matches := make([]metadata.Match, 0, len(resp.Data.Search.Results.Hits))
+	for _, hit := range resp.Data.Search.Results.Hits {
+		bookID, ok := parseHardcoverBookID(hit.Document.ID)
+		if !ok {
+			continue
+		}
+		matches = append(matches, hit.Document.toMatch(bookID))
 	}
 	return matches, nil
 }
@@ -74,11 +79,8 @@ func (c *HardcoverClient) Fetch(ctx context.Context, id string) (*metadata.Match
 	if strings.TrimSpace(c.apiKey) == "" {
 		return nil, nil
 	}
-	if !asciiDigits(id) {
-		return nil, nil
-	}
-	bookID, err := strconv.Atoi(id)
-	if err != nil {
+	bookID, ok := parseHardcoverBookID(id)
+	if !ok {
 		return nil, nil
 	}
 	const gql = `query GetBook($id: Int!) {
@@ -139,6 +141,18 @@ func (c *HardcoverClient) graphql(ctx context.Context, query string, variables m
 	return body, nil
 }
 
+func parseHardcoverBookID(value string) (int, bool) {
+	value = strings.TrimSpace(value)
+	if !asciiDigits(value) {
+		return 0, false
+	}
+	id, err := strconv.Atoi(value)
+	if err != nil || id <= 0 || id > math.MaxInt32 {
+		return 0, false
+	}
+	return id, true
+}
+
 func asciiDigits(value string) bool {
 	if value == "" {
 		return false
@@ -159,8 +173,31 @@ type hardcoverFetchResponse struct {
 
 type hardcoverSearchResponse struct {
 	Data struct {
-		Books []hardcoverBook `json:"books"`
+		Search *struct {
+			Results *hardcoverSearchResults `json:"results"`
+		} `json:"search"`
 	} `json:"data"`
+}
+
+type hardcoverSearchResults struct {
+	Hits []struct {
+		Document hardcoverSearchDocument `json:"document"`
+	} `json:"hits"`
+}
+
+type hardcoverSearchDocument struct {
+	hardcoverBook
+	ID          string `json:"id"`
+	ReleaseYear int    `json:"release_year"`
+}
+
+func (d hardcoverSearchDocument) toMatch(bookID int) metadata.Match {
+	match := d.hardcoverBook.toMatch()
+	match.ProviderID = strconv.Itoa(bookID)
+	if match.PublishYear == 0 && d.ReleaseYear > 0 {
+		match.PublishYear = d.ReleaseYear
+	}
+	return match
 }
 
 type hardcoverBook struct {
